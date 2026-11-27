@@ -1,12 +1,9 @@
-// مسیر: android/build.gradle.kts
 allprojects {
     repositories {
-        // Aliyun (CN) first
         maven(url = uri("https://maven.aliyun.com/repository/google"))
         maven(url = uri("https://maven.aliyun.com/repository/public"))
         maven(url = uri("https://maven.aliyun.com/repository/central"))
         maven(url = uri("https://maven.aliyun.com/repository/gradle-plugin"))
-        // Official fallback
         google()
         mavenCentral()
     }
@@ -23,44 +20,45 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
+// اجبار compileSdk=36 برای پلاگین‌ها (بدون afterEvaluate مشکل‌دار)
 subprojects {
-    project.evaluationDependsOn(":app")
-}
-
-// تضمین: همه پلاگین‌های اندروید (مثل permission_handler) با SDK 36
-subprojects {
-    afterEvaluate {
-        val androidExt = extensions.findByName("android") ?: return@afterEvaluate
-        try {
-            val clazz = androidExt.javaClass
-            val setCompileSdk = clazz.methods.firstOrNull {
-                it.name == "setCompileSdk" && it.parameterTypes.size == 1
-            }
-            if (setCompileSdk != null) {
-                val param = setCompileSdk.parameterTypes[0]
-                when {
-                    param == Int::class.javaPrimitiveType || param == Integer::class.java ->
-                        setCompileSdk.invoke(androidExt, 36)
-                    param == String::class.java ->
-                        setCompileSdk.invoke(androidExt, "android-36")
-                    else -> setCompileSdk.invoke(androidExt, 36)
-                }
-            } else {
-                val setCompileSdkVersion = clazz.methods.firstOrNull {
+    pluginManager.withPlugin("com.android.library") {
+        extensions.findByName("android")?.let { androidExt ->
+            try {
+                val m = androidExt.javaClass.methods.firstOrNull {
+                    it.name == "setCompileSdk" && it.parameterTypes.size == 1
+                } ?: androidExt.javaClass.methods.firstOrNull {
                     it.name == "setCompileSdkVersion" && it.parameterTypes.size == 1
                 }
-                setCompileSdkVersion?.let { m ->
-                    val param = m.parameterTypes[0]
-                    if (param == String::class.java) {
-                        m.invoke(androidExt, "android-36")
+                m?.let {
+                    if (it.parameterTypes[0] == String::class.java) {
+                        it.invoke(androidExt, "android-36")
                     } else {
-                        m.invoke(androidExt, 36)
+                        it.invoke(androidExt, 36)
+                    }
+                    logger.lifecycle("Forced compileSdk 36 on :${project.name}")
+                }
+            } catch (e: Exception) {
+                logger.warn("compileSdk force failed on :${project.name}: ${e.message}")
+            }
+        }
+    }
+    pluginManager.withPlugin("com.android.application") {
+        extensions.findByName("android")?.let { androidExt ->
+            try {
+                val m = androidExt.javaClass.methods.firstOrNull {
+                    it.name == "setCompileSdk" && it.parameterTypes.size == 1
+                } ?: androidExt.javaClass.methods.firstOrNull {
+                    it.name == "setCompileSdkVersion" && it.parameterTypes.size == 1
+                }
+                m?.let {
+                    if (it.parameterTypes[0] == String::class.java) {
+                        it.invoke(androidExt, "android-36")
+                    } else {
+                        it.invoke(androidExt, 36)
                     }
                 }
-            }
-            logger.lifecycle("Forced compileSdk 36 on :${project.name}")
-        } catch (e: Exception) {
-            logger.warn("compileSdk force failed on :${project.name}: ${e.message}")
+            } catch (_: Exception) { }
         }
     }
 }
